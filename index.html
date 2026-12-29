@@ -1,0 +1,365 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kinematic State Planning with JEPA World Models</title>
+<meta name="description" content="Long-horizon planning with a frozen JEPA world model on low-friction Push-T: Hierarchical Sub-goal Planning and LiCEM.">
+<meta name="color-scheme" content="light dark">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Kinematic State Planning with JEPA World Models">
+<meta property="og:description" content="Long-horizon planning with a frozen JEPA world model on low-friction Push-T: Hierarchical Sub-goal Planning and LiCEM.">
+<meta property="og:url" content="https://noomalabs.github.io/kinematic-state-planning/">
+<meta property="og:image" content="https://noomalabs.github.io/kinematic-state-planning/assets/figures/fig_hsp_timeline.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Kinematic State Planning with JEPA World Models">
+<meta name="twitter:image" content="https://noomalabs.github.io/kinematic-state-planning/assets/figures/fig_hsp_timeline.png">
+<link rel="preload" href="assets/fonts/dm-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="assets/fonts/newsreader-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="assets/fonts/ibm-plex-mono-400.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script type="module" src="main.js"></script>
+</head>
+<body>
+<div class="page">
+
+<nav class="toc" aria-label="Contents">
+  <p class="toc-title">Contents</p>
+  <ol>
+    <li><a href="#teaser">Teaser</a></li>
+    <li><a href="#abstract">Abstract</a></li>
+    <li><a href="#setting">The setting</a></li>
+    <li><a href="#flat">Why flat planning fails</a></li>
+    <li><a href="#method">Method: HSP</a></li>
+    <li><a href="#licem">LiCEM</a></li>
+    <li><a href="#results">Results at 75 steps</a></li>
+    <li><a href="#gallery">Rollout gallery</a></li>
+    <li><a href="#failures">Where it still fails</a></li>
+    <li><a href="#limitations">Limitations</a></li>
+    <li><a href="#bibtex">BibTeX</a></li>
+  </ol>
+</nav>
+
+<main class="content">
+
+<header class="hero narrow">
+  <h1>Kinematic State Planning with JEPA World Models</h1>
+  <p class="subtitle">Long-horizon planning with a frozen JEPA world model on Push-T where the T keeps gliding after it is pushed.</p>
+  <p class="authors">Arnon Kahani<sup>1</sup> · Lior Hakim<sup>1</sup> · Fabian Wolfmann<sup>1</sup> · Shai Eiger<sup>1</sup></p>
+  <p class="affil"><sup>1</sup>Nooma Labs Inc. · December 2026</p>
+  <div class="buttons">
+    <a class="btn" href="assets/paper.pdf" download>Paper (PDF)</a>
+    <a class="btn" href="#gallery">Videos</a>
+    <a class="btn" href="#bibtex">BibTeX</a>
+  </div>
+</header>
+
+<figure class="cover">
+  <img src="assets/cover.webp" srcset="assets/cover-800.webp 800w, assets/cover.webp 1536w"
+       sizes="(max-width: 1280px) 100vw, 1280px" width="1536" height="1024" fetchpriority="high"
+       alt="Painting: a chrome robot kneels by a long glassy table, a wooden T glides toward a row of red outline sub-goals and a green goal">
+</figure>
+
+<section id="teaser" class="wide" aria-label="Teaser">
+  <p class="legend"><span class="sw goal"></span>green T: the task's goal pose
+    <span class="sw target"></span>red outline: the current leg's target (a grounded sub-goal, or the goal in the final leg)
+    <span class="sw agent"></span>blue disc: the agent
+    <span class="sw block"></span>grey T: the block</p>
+  <div class="pair" data-pair>
+    <figure>
+      <div class="chips"><span class="chip cem">HSP + CEM legs</span><span class="pill bad">failed</span></div>
+      <video data-a src="assets/videos_web/gentle_cem_task2.mp4" poster="assets/posters/gentle_cem_task2.jpg"
+             autoplay muted loop playsinline width="512" height="478"
+             aria-label="PushT-Slip-Gentle task 2, HSP with CEM legs, failed"></video>
+    </figure>
+    <figure>
+      <div class="chips"><span class="chip licem">HSP + LiCEM legs</span><span class="pill ok">solved at step 82</span></div>
+      <video data-b src="assets/videos_web/gentle_licem_task2.mp4" poster="assets/posters/gentle_licem_task2.jpg"
+             autoplay muted loop playsinline width="512" height="478"
+             aria-label="PushT-Slip-Gentle task 2, HSP with LiCEM legs, solved at step 82"></video>
+    </figure>
+  </div>
+  <p class="caption narrow">Same PushT-Slip-Gentle task and planner seed. Both runs reach the goal phase with the block
+    3.3–14.0 px from its goal; CEM's final leg brings the agent in by pushing the block off its pose, LiCEM's routes the
+    agent around it.</p>
+  <div class="pair" data-pair>
+    <figure>
+      <div class="chips"><span class="chip cem">HSP + CEM legs</span><span class="pill bad">failed</span></div>
+      <video data-a src="assets/videos_web/aggressive_cem_task6.mp4" poster="assets/posters/aggressive_cem_task6.jpg"
+             autoplay muted loop playsinline width="512" height="478"
+             aria-label="PushT-Slip-Aggressive task 6, HSP with CEM legs, failed"></video>
+    </figure>
+    <figure>
+      <div class="chips"><span class="chip licem">HSP + LiCEM legs</span><span class="pill ok">solved at step 81</span></div>
+      <video data-b src="assets/videos_web/aggressive_licem_task6.mp4" poster="assets/posters/aggressive_licem_task6.jpg"
+             autoplay muted loop playsinline width="512" height="478"
+             aria-label="PushT-Slip-Aggressive task 6, HSP with LiCEM legs, solved at step 81"></video>
+    </figure>
+  </div>
+  <p class="caption narrow">Same PushT-Slip-Aggressive task and planner seed. Both runs reach the goal phase with the
+    block 11.7–13.2 px from its goal; the CEM run ends at the 160-step cap, the LiCEM run is solved at step 81.</p>
+</section>
+
+<section class="narrow" aria-label="Key numbers">
+  <div class="cards">
+    <div class="card"><b>18% → 63%</b><span>75-step success on PushT-Slip-Gentle: flat planner → HSP (CEM legs; 200 tasks, one planner seed)</span></div>
+    <div class="card"><b>15% → 70%</b><b class="second">14% → 69%</b><span>flat planner → HSP, both with LiCEM legs (PushT-Slip-Gentle · PushT-Slip-Aggressive; 200 tasks × 3 seeds)</span></div>
+    <div class="card"><b>57% → 69%</b><span>HSP on PushT-Slip-Aggressive, CEM legs → LiCEM legs (+12.2 pp, 95% CI [+7.8, +16.5])</span></div>
+  </div>
+  <p class="fine">No retraining of the world model. Every comparison is paired on the same hash-pinned tasks and seeds;
+    tests are pre-registered and Holm-corrected (details in the paper).</p>
+</section>
+
+<section id="abstract" class="narrow">
+  <div class="tldr">
+    <p class="kicker">TL;DR</p>
+    <p>A from-scratch LeWM-style JEPA world model plans well 25 steps ahead on low-friction Push-T but solves only 18% of
+      75-step tasks. Without retraining it, Hierarchical Sub-goal Planning (HSP) splits the task into short open-loop legs
+      toward sub-goals grounded in real training frames, and LiCEM, a colored-noise iCEM variant, solves each leg.
+      Together they reach 70% and 69% on two boards; a flat planner with the same solver reaches 15% and 14%.</p>
+  </div>
+  <h2>Abstract</h2>
+  <p>Planning with learned world models is mostly studied in worlds that hold still: between actions nothing moves unless
+    the agent moves it, so a planner can chain well-predicted rest states toward a distant goal. The physical world is
+    often not like this. Objects keep moving after the agent touches them, so the agent must plan in a world whose motion
+    it causes but does not fully control, which we call loosely coupled. We study this setting with a minimal change to a
+    standard benchmark. Published Push-T wipes the T's velocity after every step, which acts like infinite table friction;
+    on two boards, PushT-Slip-Gentle and PushT-Slip-Aggressive, we let the T keep 80% of its velocity per step (μ = 0.2).
+    This adds a fourth motion regime to the usual three, in which the agent has let go and the T keeps gliding. On these
+    boards, from-scratch JEPA world models in the LeWM style plan well 25 steps ahead but fail at 75, as they do on
+    published Push-T, and a training-free waypoint planner that largely repairs this collapse on published Push-T recovers
+    much less of it on PushT-Slip-Aggressive. We make two planner-side changes and do not retrain the world model. First,
+    Long-iCEM (LiCEM), an iCEM-style cross-entropy method with colored sampling noise, raises 25-step success on
+    PushT-Slip-Aggressive from 83% to 94% for LeWM with the latent cost (one planner seed; of the eight model–cost
+    configurations on the two boards, the only gain significant after Holm correction; the other three on
+    PushT-Slip-Aggressive point the same way, and PushT-Slip-Gentle is level). Second, Hierarchical Sub-goal Planning
+    (HSP) predicts the next sub-goal with a small network trained on frozen latents, grounds it in a real training frame,
+    and plans short open-loop legs toward it. On PushT-Slip-Gentle, HSP raises 75-step success from 18% with a flat
+    planner to 63%. With LiCEM planning each leg, HSP reaches 70% and 69% on the two boards, up from 64% and 57% with
+    CEM. A flat planner with LiCEM reaches only 15% and 14%, so the hierarchy remains necessary.</p>
+</section>
+
+<section id="setting" class="narrow">
+  <h2>The setting: a T that keeps gliding</h2>
+  <p>Published Push-T wipes the T's velocity after every 0.1 s step, so the T moves only while pushed (quasi-static). We
+    keep 1 − μ = 80% of its velocity per step and stop it below 2 px/s. “Low friction” here means this damping-style
+    setting, not a Coulomb coefficient.</p>
+  <p>This adds a fourth motion regime: the agent has let go and the T keeps gliding. In the published environment the
+    regime is practically absent (4 of 87,500 steps). On PushT-Slip-Gentle the T glides in 3.3% of steps, on
+    PushT-Slip-Aggressive in 18.9%.</p>
+  <div class="table-wrap">
+    <table>
+      <caption>Table 1. Motion regimes: share of control steps, %.</caption>
+      <thead><tr><th>board</th><th>agent alone</th><th>agent pushes T</th><th>at rest</th><th>T glides</th><th>glides (median / max steps)</th></tr></thead>
+      <tbody>
+        <tr><td>PushT-Slip-Gentle (μ = 0.2)</td><td>59.9</td><td>19.7</td><td>17.1</td><td>3.3</td><td>634 (5 / 16)</td></tr>
+        <tr><td>published Push-T (μ = 1), same expert commands</td><td>58.8</td><td>20.8</td><td>20.4</td><td>0.0046</td><td>1 (4 / 4)</td></tr>
+        <tr><td>PushT-Slip-Aggressive (μ = 0.2)</td><td>46.8</td><td>33.9</td><td>0.4</td><td>18.9</td><td>1631 (5 / 23)</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="note">The two boards differ in more than friction (expert, board edge, episode length, data size), and the
+    75-step collapse is about as severe on published Push-T, so we do not claim that HSP or LiCEM are specific to low
+    friction.</p>
+</section>
+
+<section id="flat" class="narrow">
+  <h2>Why flat planning fails at 75 steps</h2>
+  <figure class="fig">
+    <img class="figure" src="assets/figures/fig_ladder.png" width="1154" height="270" loading="lazy"
+         alt="Bar chart of 75-step success on PushT-Slip-Gentle, from flat planning to HSP with 15-step legs">
+    <figcaption><b>Figure 1.</b> From flat planning to HSP on PushT-Slip-Gentle (LeWM-IDM-Ca, CEM legs, one planner
+      seed, 200 tasks, Wilson 95% CIs). Flat planner 35/200; HSP with 25-step legs 74/200; expert sub-goals with 25-step
+      legs 91/200; HSP with 15-step legs 126/200.</figcaption>
+  </figure>
+  <p>With 25-step legs, the legs end on target in 87.5%, 65.3% and 32.1% of runs (legs 1, 2 and the first final leg).
+    In 25 of 25 failed first legs, the plan was predicted to reach its target: the losses are model errors, not search
+    errors, and they grow over 25 open-loop steps on a board where the block glides.</p>
+  <figure class="fig">
+    <img class="figure" src="assets/figures/fig_legs.png" width="1145" height="357" loading="lazy"
+         alt="Line chart of the share of legs that end on their target, by leg index, for 15-step and 25-step legs">
+    <figcaption><b>Figure 2.</b> Share of legs that end on their target, by leg. 15-step curves pool three planner seeds
+      (600 runs); the 25-step curve is one seed (200 runs), whose leg 3 is already a final leg.</figcaption>
+  </figure>
+</section>
+
+<section id="method" class="narrow">
+  <h2>Method: Hierarchical Sub-goal Planning in 3 steps</h2>
+</section>
+<figure class="fig wide">
+  <img class="figure" src="assets/figures/fig_hsp_timeline.png" width="1534" height="541" loading="lazy"
+       alt="Timeline of an HSP episode: sub-goals predicted and grounded, 15-step legs planned toward them, then a final leg to the goal">
+  <figcaption class="narrow"><b>Figure 3.</b> Hierarchical Sub-goal Planning (HSP) over one 75-step task.</figcaption>
+</figure>
+<section class="narrow" aria-label="HSP steps">
+  <ol class="steps">
+    <li><b>Predict and ground a sub-goal.</b> A small residual MLP on the frozen world-model latents predicts the latent
+      one leg (15 steps) ahead, given the current frame, the goal and the number of legs left (k = 5, 4, 3, 2). The
+      prediction is snapped to its nearest real training frame, so every sub-goal is a state the world model has seen.</li>
+    <li><b>Plan one short leg.</b> Level 1 plans 15 actions toward that sub-goal in the world model and executes them
+      open loop. Short legs keep prediction error small.</li>
+    <li><b>Recompute from the real frame.</b> After each leg the whole sub-goal chain is recomputed from the real
+      observation, so drift from the previous leg is absorbed instead of compounded. The final leg (k = 1) and any later
+      legs aim at the goal, up to a 160-step cap.</li>
+  </ol>
+  <figure class="fig loop">
+    <img class="figure" src="assets/figures/fig_hsp_loop.png" width="1104" height="391" loading="lazy"
+         alt="Diagram of the HSP loop: predict sub-goal, snap to a training frame, plan a leg, execute, observe">
+    <figcaption><b>Figure 4.</b> The HSP loop.</figcaption>
+  </figure>
+  <p class="note">The sub-goal predictor is trained on expert data and grounds sub-goals in the same expert's training
+    frames. HSP is planner-side, but not training-free.</p>
+</section>
+
+<section id="licem" class="narrow">
+  <h2>LiCEM, the leg solver</h2>
+  <p>LiCEM is an existing iCEM-style CEM variant with colored sampling noise (1/f<sup>β</sup>, β = 3, 2, 1), elite
+    carry-over, momentum refit, restarts and best-plan return, at the same budget as CEM (300 plans × 30 iterations).
+    Colored noise makes sampled agent paths travel and sweep instead of jittering around the start.</p>
+</section>
+<figure class="fig wide">
+  <img class="figure" src="assets/figures/fig_noise_search.png" width="1540" height="429" loading="lazy"
+       alt="First-iteration agent paths under white and colored noise, and the predicted cost of the leg-1 plan from each solver">
+  <figcaption class="narrow"><b>Figure 5.</b> Left and middle: first-iteration agent paths for a 15-step leg, white noise
+    (CEM) vs colored noise (LiCEM). Right: predicted cost of the leg-1 plan each solver returned, same start state and
+    sub-goal.</figcaption>
+</figure>
+<figure class="fig wide">
+  <img class="figure" src="assets/figures/fig_25step.png" width="1538" height="474" loading="lazy"
+       alt="Bar chart of 25-step success with CEM and LiCEM for each board and model-cost configuration">
+  <figcaption class="narrow"><b>Figure 6.</b> 25-step success with CEM and LiCEM (200 paired tasks per configuration,
+    one planner seed, Wilson 95% CIs). Only the PushT-Slip-Aggressive LeWM-Cz comparison is significant after Holm
+    correction (165 → 188, p = 0.0015).</figcaption>
+</figure>
+<section class="narrow" aria-label="LiCEM caveat">
+  <p class="note">LiCEM differs from our CEM in six ways at once; we did not ablate them.</p>
+</section>
+
+<section id="results" class="narrow">
+  <h2>Results at 75 steps</h2>
+</section>
+<figure class="fig wide">
+  <img class="figure" src="assets/figures/fig_licem75.png" width="1153" height="430" loading="lazy"
+       alt="Bar chart of 75-step success for HSP with CEM and LiCEM legs and for a flat planner with LiCEM legs, on both boards">
+  <figcaption class="narrow"><b>Figure 7.</b> CEM vs LiCEM legs inside HSP (200 tasks × 3 seeds per bar). Light bars add
+    a recovery sub-goal; hatched: flat planner with LiCEM legs. Wilson intervals treat the 600 runs as independent and
+    are therefore too narrow; the tests use per-task sign-flip permutations.</figcaption>
+</figure>
+<section class="narrow" aria-label="Results table">
+  <div class="table-wrap">
+    <table class="results">
+      <caption>Table 2. 75-step tasks solved, of 600 runs (200 tasks × 3 planner seeds).</caption>
+      <thead><tr><th>Planner</th><th>PushT-Slip-Gentle, LeWM-IDM-Ca</th><th>PushT-Slip-Aggressive, LeWM-Ca</th></tr></thead>
+      <tbody>
+        <tr><td>flat planner, LiCEM legs</td><td>90 (15.0%)</td><td>84 (14.0%)</td></tr>
+        <tr><td>HSP, CEM legs</td><td>384 (64.0%)</td><td>343 (57.2%)</td></tr>
+        <tr class="hl"><td><b>HSP, LiCEM legs</b></td><td><b>418 (69.7%)</b></td><td><b>416 (69.3%)</b></td></tr>
+        <tr class="delta"><td>Δ LiCEM − CEM [95% CI]</td><td>+5.7 pp [+1.5, +10.0], Holm p = 0.013</td><td>+12.2 pp [+7.8, +16.5], Holm p ≤ 2.0 × 10<sup>−5</sup></td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>The gain shows up mostly in the final leg, the one plan that must bring both block and agent to the goal: runs
+    solved there grow by +30 and +64, against +4 and +10 during the sub-goal legs.</p>
+</section>
+
+<section id="gallery" class="wide">
+  <div class="narrow">
+    <h2>Rollout gallery</h2>
+    <p>HSP with 15-step legs, planner seed 0, on PushT-Slip-Gentle (LeWM-IDM-Ca) and PushT-Slip-Aggressive (LeWM-Ca).
+      Each task appears once with CEM legs and once with LiCEM legs, aligned for comparison. Hover or tap a clip to
+      play it.</p>
+    <p class="legend"><span class="sw goal"></span>green T: goal pose
+      <span class="sw target"></span>red outline: current leg's target
+      <span class="sw agent"></span>blue disc: agent
+      <span class="sw block"></span>grey T: block</p>
+    <div class="filters" role="group" aria-label="Filter clips">
+      <div class="fgroup" data-filter="board"><span>Board</span>
+        <button class="f on" data-v="all">Both</button><button class="f" data-v="PushT-Slip-Gentle">Gentle</button><button class="f" data-v="PushT-Slip-Aggressive">Aggressive</button></div>
+      <div class="fgroup" data-filter="solver"><span>Solver</span>
+        <button class="f on" data-v="all">Both</button><button class="f" data-v="CEM">CEM</button><button class="f" data-v="LiCEM">LiCEM</button></div>
+      <div class="fgroup" data-filter="ok"><span>Outcome</span>
+        <button class="f on" data-v="all">All</button><button class="f" data-v="true">Solved</button><button class="f" data-v="false">Failed</button></div>
+    </div>
+  </div>
+  <div class="board" data-board="PushT-Slip-Gentle">
+    <h3>PushT-Slip-Gentle <span class="counts">CEM 5 / 8 · LiCEM 7 / 8 · LiCEM only: tasks 0, 2</span></h3>
+    <div class="gallery"></div>
+  </div>
+  <div class="board" data-board="PushT-Slip-Aggressive">
+    <h3>PushT-Slip-Aggressive <span class="counts">CEM 4 / 8 · LiCEM 5 / 8 · LiCEM only: tasks 2, 3, 6 · CEM only: tasks 0, 7</span></h3>
+    <div class="gallery"></div>
+  </div>
+  <p class="note narrow">Seed-0 runs of tasks 0–7, the first eight of 200 tasks per board; not cherry-picked. Over all 600
+    runs per variant, LiCEM solves 69.7% and 69.3% and CEM 64.0% and 57.2%.</p>
+</section>
+
+<section id="failures" class="narrow">
+  <h2>Where it still fails</h2>
+</section>
+<figure class="fig wide">
+  <img class="figure" src="assets/figures/fig_failures.png" width="1575" height="478" loading="lazy"
+       alt="Stacked bars of failed runs of HSP with CEM and LiCEM legs, by main failure type, on both boards">
+  <figcaption class="narrow"><b>Figure 8.</b> Failed runs of HSP with CEM and LiCEM legs (600 runs per variant), by main
+    failure type.</figcaption>
+</figure>
+<section class="narrow" aria-label="Failure modes">
+  <ul>
+    <li>Almost every failure ends in a stall: in 181 of 182 (PushT-Slip-Gentle) and 177 of 184 (PushT-Slip-Aggressive)
+      LiCEM failures, at least two final legs moved the block by less than 1 px.</li>
+    <li>On PushT-Slip-Gentle the main type is <i>T on pose, agent off, then lost</i> (115 of 182): the block reached its
+      pose, the agent did not, and a later push lost it.</li>
+    <li>On PushT-Slip-Aggressive, <i>far stalls</i> are as common (72 of 184): the block enters the goal phase far from
+      the goal.</li>
+  </ul>
+</section>
+
+<section id="limitations" class="narrow">
+  <h2>Limitations</h2>
+  <ul>
+    <li>Two simulated boards, one task family, one training seed per model; small models trained once.</li>
+    <li>The boards differ in more than friction, and the planners were never run at μ = 1.</li>
+    <li>The sub-goal predictor and its frame bank come from the same expert whose states are the test goals.</li>
+    <li>Success counts the first step at which the LeWM criterion holds and runs stop there, so a T passing through its
+      goal while gliding counts as solved; settled success is not measured.</li>
+    <li>The agent-anchored cost uses the board's agent controller law and a readout trained on true agent positions.</li>
+    <li>The HSP design was developed on the PushT-Slip-Gentle tasks that also report its results.</li>
+  </ul>
+</section>
+
+<section id="related" class="narrow">
+  <h2>Related work</h2>
+  <ul class="related">
+    <li><a href="https://arxiv.org/abs/2603.19312">LeWorldModel (LeWM)</a>: end-to-end JEPA world model from pixels</li>
+    <li><a href="https://arxiv.org/abs/2511.08544">LeJEPA</a>: provable and scalable self-supervised learning</li>
+    <li><a href="https://arxiv.org/abs/2506.09985">V-JEPA 2</a>: video models for understanding, prediction and planning</li>
+    <li><a href="https://dino-wm.github.io">DINO-WM</a>: world models on pre-trained visual features</li>
+    <li><a href="https://arxiv.org/abs/2610.06805">H-JEPA</a>: hierarchical world models for visual planning</li>
+    <li><a href="https://arxiv.org/abs/2606.09311">FF-JEPA</a>: action-free subgoal learning for long-horizon planning</li>
+    <li><a href="https://arxiv.org/abs/2612.11606">Short Hops, Long Plans</a>: long-horizon planning with JEPA world models</li>
+    <li><a href="https://arxiv.org/abs/2008.06389">iCEM</a>: sample-efficient cross-entropy method for real-time planning</li>
+  </ul>
+</section>
+
+<section id="bibtex" class="narrow">
+  <h2>BibTeX</h2>
+  <div class="bib">
+    <button id="copy-bib" class="btn small" type="button">Copy</button>
+<pre>@misc{kahani2026kinematic,
+  title  = {Kinematic State Planning with {JEPA} World Models},
+  author = {Kahani, Arnon and Hakim, Lior and Wolfmann, Fabian and Eiger, Shai},
+  year   = {2026},
+  note   = {Nooma Labs Inc. Preprint}
+}</pre>
+  </div>
+</section>
+
+<footer class="narrow">
+  <h2>Acknowledgements</h2>
+  <p>We thank Oren Aharon, Ph.D., for reviewing this paper.</p>
+  <p class="fine">© 2026 Nooma Labs Inc.</p>
+</footer>
+
+</main>
+</div>
+</body>
+</html>
